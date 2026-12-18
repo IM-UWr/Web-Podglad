@@ -15,6 +15,7 @@ name: Podgląd nowego wyglądu
 # Stan budowy na stronie (zlecenie 33): budowa z PODGLAD=1 dokłada plakietkę, która przez API GitHuba (bez logowania) czyta
 # przebiegi tego workflow. Nieudana budowa nie publikuje niczego (pipefail), a błędy treści trafiają do adnotacji
 # („Błąd treści”: repozytorium › formularz › plik › pole: komunikat › adres w Pages CMS) — plakietka pokazuje je redaktorom.
+# Błędy składni w treści (zlecenie 83): nie zatrzymują Podglądu — ramka w miejscu błędu i czerwony pasek na każdej stronie.
 # Harmonogram (zlecenie 43): GitHub wyłącza go po 60 dniach bez aktywności w repozytorium, a wyłączony nie reaguje też na
 # sygnały z CMS. Włącza go z powrotem przekaźnik Web-Core przy każdym zapisie, zapas: podtrzymanie.yml (co tydzień).
 on:
@@ -102,6 +103,13 @@ jobs:
       - name: Instalacja zależności
         run: npm ci --no-audit --no-fund
 
+      # Zlecenie 83: kontrola składni treści przed budową (Web-Core skrypty/sprawdz_skladnie.mjs) — tu bez zatrzymywania. Przy błędzie
+      # znaczników bloków (np. samotny „:::”) Podgląd buduje się dalej: w miejscu błędu czerwona ramka (src/lib/markdown.ts), a na
+      # każdej stronie czerwony pasek „Błąd składni w treści” z linkiem do CMS (krok „Błędy składni dla redaktorów”). Budowa strony
+      # publicznej (Web-Core, serwer.yml) przy takim błędzie we wpisie opublikowanym stoi. Kod bez skryptu (starsze gałęzie): nic.
+      - name: Kontrola składni treści
+        run: if [ -f skrypty/sprawdz_skladnie.mjs ]; then node skrypty/sprawdz_skladnie.mjs; fi
+
       # Zoptymalizowane zdjęcia z poprzednich budów. Astro trzyma je w node_modules/.astro/assets (astro.config.mjs nie
       # ustawia cacheDir), więc odtwarzamy je dopiero po npm ci, które usuwa node_modules. Nazwa pliku w pamięci zawiera
       # skrót zdjęcia i parametrów (rozmiar, format), więc zmienione zdjęcie zawsze optymalizuje się od nowa.
@@ -142,6 +150,14 @@ jobs:
           npm run build | tee "$RUNNER_TEMP/budowa.log"
           echo "::notice title=Wynik::$(find dist -name '*.html' | wc -l) stron HTML, $(du -sh dist | cut -f1)"
           echo "::notice title=Zdjęcia::z pamięci $(grep -c 'reused cache entry' "$RUNNER_TEMP/budowa.log" || true), zoptymalizowane od nowa $(grep -c '(before: ' "$RUNNER_TEMP/budowa.log" || true)"
+
+      # Zlecenie 83: błędy składni (kontrola przed budową i ramki z budowy) jako adnotacje i lista dla plakietki Podglądu
+      # (dist/podglad/bledy-skladni.json, czyta ją src/lib/stanBudowy/klient.js). Starszy kod bez trybu --skladnia: nic.
+      - name: Błędy składni dla redaktorów
+        run: |
+          if grep -q -- '--skladnia' skrypty/bledy_budowy.py 2>/dev/null; then
+            python3 skrypty/bledy_budowy.py --skladnia "$RUNNER_TEMP/tresci" --wynik dist/podglad/bledy-skladni.json
+          fi
 
       # Zlecenie 33: błędy budowy jako adnotacje (skrypt z Web-Core; starszy kod bez skryptu — tylko ogólny błąd).
       - name: Błędy budowy dla redaktorów
